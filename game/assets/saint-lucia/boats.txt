@@ -1,0 +1,5 @@
+10450.0 34450.0 -0.996 Castries_harbour
+14600.0 42120.0 -1.623 Rodney_Bay
+7140.0 29550.0 -2.088 Marigot_Bay
+3350.0 17350.0 -2.012 Soufriere_bay
+14940.0 2730.0 -2.181 Vieux_Fort

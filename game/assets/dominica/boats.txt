@@ -1,0 +1,5 @@
+11950.0 11790.0 -2.454 Roseau
+3360.0 42160.0 -0.976 Prince_Rupert_Bay
+15210.0 4860.0 -2.584 Soufriere_Bay
+7250.0 23380.0 -1.583 Saint_Joseph
+24430.0 39140.0 0.597 Marigot

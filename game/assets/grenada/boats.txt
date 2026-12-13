@@ -1,0 +1,5 @@
+6120.0 7480.0 3.100 St_George_s_harbour
+5030.0 5900.0 -0.397 Grand_Anse_bay
+8120.0 20520.0 -1.523 Gouyave
+18590.0 27390.0 0.084 Sauteurs
+21320.0 15380.0 -2.810 Grenville_bay

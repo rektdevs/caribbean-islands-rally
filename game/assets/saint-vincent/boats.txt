@@ -1,0 +1,5 @@
+7740.0 4720.0 -2.642 Kingstown_harbour
+11670.0 1980.0 -2.642 Calliaqua_bay
+2680.0 15300.0 -0.785 Wallilabou_bay
+5360.0 19970.0 -0.374 Chateaubelair_bay
+20760.0 18980.0 1.630 Georgetown

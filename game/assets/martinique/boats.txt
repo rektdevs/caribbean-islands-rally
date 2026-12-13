@@ -1,0 +1,6 @@
+18070.0 24120.0 3.142 Fort-de-France_bay
+6630.0 39960.0 -1.571 Saint-Pierre_bay
+39760.0 9480.0 -0.661 Le_Marin_bay
+30320.0 40160.0 0.000 La_Trinite
+17090.0 12160.0 3.054 Les_Anses-d_Arlet
+33460.0 33470.0 -2.613 Le_Robert_bay

@@ -1,0 +1,689 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Caribbean Islands Rally</title>
+<meta name="claude:search" content="A 3D driving, boating and flying game in the browser, built in C++ and WebAssembly, on 1:1 scale models of four Caribbean islands: Saint Lucia, Saint Vincent, Martinique and Barbados. Drive a rally car on real roads with traffic, race timed gravel stages, pilot a speedboat around the coast or fly a helicopter from each island's airports. One player or two-player split screen, orbit camera, zoomable minimap, keyboard, gamepad and touch controls.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root{--acc:#f7a11a;--ink:#fff;--panel:rgba(9,17,26,.84);--btn:#18293a;--btnh:#244058}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:#0b1620;overflow:hidden;font-family:'Barlow Semi Condensed',system-ui,sans-serif;color:var(--ink);user-select:none;-webkit-user-select:none}
+  #canvas{position:fixed;inset:0;width:100vw;height:100vh;display:block;outline:none;touch-action:none}
+  .panel{background:var(--panel);border-radius:10px}
+  #loading{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:radial-gradient(circle at 50% 40%,#173247,#0b1620 70%);z-index:30}
+  #loading h1 b,.title h1 b{font-weight:800}
+  #loading h1,.title h1{margin:0;font-size:clamp(32px,5.4vw,60px);font-weight:800;letter-spacing:.02em;line-height:1;font-style:italic}
+  .title h1 span,#loading h1 span{color:var(--acc)}
+  #bar{width:280px;height:6px;background:#223;border-radius:3px;overflow:hidden} #bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s}
+  #status{font-size:16px;opacity:.85}
+  /* per-player HUD (one per screen half in split screen) */
+  #huds{display:none} body.playing #huds{display:block}
+  .phud{position:fixed;left:0;right:0;top:0;height:100%;pointer-events:none}
+  body.two .phud{height:50%} body.two .phud[data-p="1"]{top:50%}
+  body.two .phud[data-p="0"]{border-bottom:2px solid #000} body:not(.two) .phud[data-p="1"]{display:none}
+  .phud .mapwrap{position:absolute;left:12px;top:12px;padding:5px;pointer-events:auto;cursor:zoom-in}
+  .phud .map{display:block;border-radius:6px}
+  .phud .zoomlbl{position:absolute;right:10px;bottom:8px;font-size:12px;opacity:.85;text-shadow:0 1px 2px #000}
+  .phud .tag{position:absolute;left:12px;bottom:10px;padding:3px 10px;font-size:15px;font-weight:700;display:none}
+  body.two .phud .tag{display:block}
+  .speedo{position:absolute;right:14px;bottom:12px;padding:8px 16px 10px;min-width:170px;text-align:right}
+  .spd{font-size:52px;font-weight:800;line-height:.95;font-variant-numeric:tabular-nums} .unit{font-size:16px;opacity:.7;margin-left:4px}
+  .gear{position:absolute;left:14px;top:8px;font-size:38px;font-weight:800;color:var(--acc)}
+  .rpm{height:7px;background:#223;border-radius:4px;margin:7px 0 5px;overflow:hidden} .rpm i{display:block;height:100%;background:linear-gradient(90deg,#3c6,#fc3 72%,#f33)}
+  .rpm.shift{box-shadow:0 0 0 2px #f33}
+  .info{font-size:14px;opacity:.9}
+  .stage{position:absolute;left:50%;top:12px;transform:translateX(-50%);padding:6px 20px;text-align:center;display:none}
+  .stime{font-size:34px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.05} .ssub{font-size:14px;opacity:.85}
+  .arrow{width:0;height:0;border-left:12px solid transparent;border-right:12px solid transparent;border-bottom:26px solid var(--acc);margin:5px auto 0}
+  .msg{position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);font-size:clamp(34px,7vw,72px);font-weight:800;font-style:italic;text-shadow:0 4px 24px #000;white-space:nowrap}
+  .toast{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);padding:7px 14px;font-size:15px;opacity:0;transition:opacity .3s;white-space:nowrap}
+  .toast.on{opacity:1}
+  .hint{position:absolute;left:50%;top:60%;transform:translateX(-50%);padding:7px 14px;font-size:17px;display:none;white-space:nowrap}
+  body.two .map{width:140px;height:140px} body.two .stage{padding:4px 14px} body.two .stime{font-size:26px}
+  body.two .speedo{min-width:140px;padding:6px 12px} body.two .spd{font-size:38px} body.two .gear{font-size:28px}
+  #pausebtn{position:fixed;right:14px;top:12px;padding:8px 14px;font-size:15px;cursor:pointer;border:0;color:#fff;z-index:4;display:none} body.playing #pausebtn{display:block}
+  /* menus */
+  #menus{position:fixed;inset:0;display:none;z-index:20;align-items:center;justify-content:center;background:rgba(4,10,16,.45)}
+  body.menu #menus{display:flex} body.title #menus{background:linear-gradient(90deg,rgba(4,10,16,.82),rgba(4,10,16,.15) 70%);justify-content:flex-start}
+  .screen{display:none;width:min(460px,92vw);max-height:92vh;overflow:auto;padding:22px 24px}
+  body.title .screen{margin-left:clamp(16px,7vw,110px)}
+  .screen.on{display:block}
+  .screen h2{margin:0 0 14px;font-size:30px;font-weight:800;font-style:italic}
+  .screen p.sub{margin:-8px 0 14px;opacity:.75;font-size:15px}
+  .nav{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;margin:5px 0;padding:11px 14px;border:0;border-radius:7px;background:var(--btn);color:#fff;font:600 18px 'Barlow Semi Condensed',sans-serif;text-align:left;cursor:pointer;min-height:44px}
+  .nav:hover{background:var(--btnh)} .nav.focus{outline:3px solid var(--acc);background:var(--btnh)}
+  .nav small{opacity:.7;font-weight:500;font-size:15px;text-align:right}
+  .nav .val{color:var(--acc);font-weight:700} .nav .val::before{content:'◀ ';opacity:.6} .nav .val::after{content:' ▶';opacity:.6}
+  .veh{flex-direction:column;align-items:flex-start;gap:2px} .veh b{font-size:21px} .veh small{text-align:left}
+  .title .nav{font-size:22px;padding:14px 16px}
+  .tagline{font-size:17px;margin:10px 0 22px} .tagline b{color:var(--acc);font-size:22px;font-weight:800} .tagline span{opacity:.8} #loading .islsub{font-size:18px;opacity:.85}
+  table.keys{width:100%;border-collapse:collapse;font-size:15px} table.keys td{padding:4px 4px;border-bottom:1px solid #ffffff1a;vertical-align:top} table.keys td:first-child{opacity:.75}
+  table.keys th{text-align:left;color:var(--acc);padding:10px 4px 4px}
+  .restime{font-size:44px;font-weight:800;font-variant-numeric:tabular-nums;margin:2px 0}
+  .pad{opacity:.75;font-size:14px;margin-top:12px}
+  #credits{position:fixed;left:14px;bottom:8px;font-size:11px;opacity:.6;max-width:60vw;z-index:21;display:none} body.title #credits{display:block}
+  /* island map viewer */
+  #mapview{position:fixed;inset:0;z-index:25;display:none;background:#003172} body.mapopen #mapview{display:block}
+  #mapcv{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab} #mapcv:active{cursor:grabbing}
+  #mvhead{position:absolute;left:12px;right:12px;top:12px;display:flex;align-items:center;gap:14px;padding:8px 10px 8px 16px;flex-wrap:wrap}
+  #mvhead b{font-size:24px;font-weight:800;font-style:italic} #mvhint{flex:1;font-size:14px;opacity:.8;min-width:200px}
+  #mvclose{width:auto;margin:0}
+  #mvlegend{position:absolute;left:12px;bottom:12px;padding:8px 12px;font-size:14px;line-height:1.7}
+  #mvlegend i{display:inline-block;width:14px;height:14px;border-radius:50%;vertical-align:-2px;margin-right:6px}
+  #mvpop{position:absolute;display:none;padding:10px 12px;width:240px;z-index:2} #mvpop.on{display:block}
+  #mvpop b{display:block;font-size:19px;font-weight:800} #mvpop small{display:block;opacity:.75;margin-bottom:6px}
+  #mvpop .nav{font-size:16px;padding:9px 12px;min-height:40px}
+  /* touch */
+  #touch{display:none} body.playing.touch:not(.two) #touch{display:block}
+  .tb{position:fixed;bottom:22px;width:76px;height:76px;border-radius:50%;background:rgba(255,255,255,.16);border:2px solid rgba(255,255,255,.35);display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:700;touch-action:none;z-index:3}
+  .tb.heli{display:none} body.heli0 .tb.heli{display:flex}
+  @media (max-width:700px){ .speedo{min-width:120px;padding:8px 12px} .spd{font-size:38px} .gear{font-size:26px} }
+  @media (prefers-reduced-motion:reduce){ .toast{transition:none} }
+</style>
+</head>
+<body class="title">
+<canvas id="canvas" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
+<div id="loading"><h1>CARIBBEAN ISLANDS <span>RALLY</span></h1><div class="islsub"></div><div id="bar"><i></i></div><div id="status">Loading…</div></div>
+<div id="huds"></div>
+<button id="pausebtn" class="panel" onclick="openMenu('pause')">❚❚ Menu</button>
+<template id="hudTpl">
+  <div class="phud">
+    <div class="mapwrap panel"><canvas class="map" width="190" height="190"></canvas><div class="zoomlbl"></div></div>
+    <div class="stage panel"><div class="stime">0:00.0</div><div class="ssub"></div><div class="arrow"></div></div>
+    <div class="speedo panel"><div class="gear">1</div><div><span class="spd">0</span><span class="unit">km/h</span></div><div class="rpm"><i></i></div><div class="info"></div></div>
+    <div class="tag panel"></div><div class="hint panel"></div><div class="msg"></div><div class="toast panel"></div>
+  </div>
+</template>
+
+<div id="menus">
+  <div class="screen panel title" id="s-title">
+    <h1>CARIBBEAN ISLANDS <span>RALLY</span></h1>
+    <div class="tagline"><b class="islname"></b><span class="islsub"></span></div>
+    <button class="nav" data-act="open:island">Island <small id="islandNow"></small></button>
+    <button class="nav" data-act="players:1">Single player</button>
+    <button class="nav" data-act="players:2">Two players <small>split screen</small></button>
+    <button class="nav" data-act="map">View island map <small>explore without playing</small></button>
+    <button class="nav" data-act="open:settings">Settings</button>
+    <button class="nav" data-act="open:controls">Controls</button>
+    <div class="pad" id="padstate">Keyboard, gamepad or touch: ↑ ↓ to move, Enter / Ⓐ to choose</div>
+  </div>
+  <div class="screen panel" id="s-island"><h2>Choose an island</h2><p class="sub">Each island is mapped 1:1 with its own roads, towns, harbours and airports. Switching reloads the game.</p><div id="islandList"></div><button class="nav" data-act="back">Back</button></div>
+  <div class="screen panel" id="s-mode"><h2>Choose a mode</h2>
+    <button class="nav" data-act="open:stages">Rally stages <small>timed, rally car, closed roads</small></button>
+    <button class="nav" data-act="pickveh">Free roam <small>car, boat or helicopter</small></button>
+    <button class="nav" data-act="back">Back</button>
+  </div>
+  <div class="screen panel" id="s-vehicle"><h2 id="vtitle">Choose your vehicle</h2><p class="sub" id="vsub"></p>
+    <button class="nav veh" data-act="veh:0"><b>Rally car</b><small>All-wheel drive. Roads, gravel and anywhere on land.</small></button>
+    <button class="nav veh" data-act="veh:1"><b>Speedboat</b><small>Planing hull. Launches from the nearest harbour.</small></button>
+    <button class="nav veh" data-act="veh:2"><b>Helicopter</b><small>Starts on the helipad at the nearest airport.</small></button>
+    <button class="nav" data-act="back">Back</button>
+  </div>
+  <div class="screen panel" id="s-roam"><h2>Start area</h2><p class="sub">Cars start on the road, boats at the nearest harbour, helicopters at the nearest airport.</p><div id="roamList"></div><button class="nav" data-act="back">Back</button></div>
+  <div class="screen panel" id="s-stages"><h2>Rally stages</h2><p class="sub">Closed roads, no traffic. Pass every gate.</p><div id="stageList"></div><button class="nav" data-act="back">Back</button></div>
+  <div class="screen panel" id="s-pause">
+    <h2>Paused</h2>
+    <button class="nav" data-act="resume">Resume</button>
+    <button class="nav" data-act="restart" id="restartBtn">Restart stage</button>
+    <button class="nav opt" data-opt="view">Camera <span class="val"></span></button>
+    <button class="nav" data-act="changeveh">Change vehicle</button>
+    <button class="nav" data-act="map">Island map</button>
+    <button class="nav" data-act="reset">Reset vehicle</button>
+    <button class="nav" data-act="open:stages">Rally stages</button>
+    <button class="nav" data-act="pickveh">Free roam</button>
+    <button class="nav" data-act="open:settings">Settings</button>
+    <button class="nav" data-act="open:controls">Controls</button>
+    <button class="nav" data-act="quit">Quit to title</button>
+  </div>
+  <div class="screen panel" id="s-settings"><h2>Settings</h2>
+    <button class="nav opt" data-opt="quality">Graphics <span class="val"></span></button>
+    <button class="nav opt" data-opt="autoRes">Resolution <span class="val"></span></button>
+    <button class="nav opt" data-opt="traffic">Traffic <span class="val"></span></button>
+    <button class="nav opt" data-opt="manual">Gearbox <span class="val"></span></button>
+    <button class="nav opt" data-opt="abs">ABS <span class="val"></span></button>
+    <button class="nav opt" data-opt="assist">Steering assist <span class="val"></span></button>
+    <button class="nav opt" data-opt="steerSens">Keyboard steering <span class="val"></span></button>
+    <button class="nav opt" data-opt="units">Speed units <span class="val"></span></button>
+    <button class="nav opt" data-opt="invertY">Camera vertical <span class="val"></span></button>
+    <button class="nav opt" data-opt="volume">Volume <span class="val"></span></button>
+    <button class="nav opt" data-opt="rumble">Controller vibration <span class="val"></span></button>
+    <button class="nav" data-act="back">Back</button>
+  </div>
+  <div class="screen panel" id="s-controls"><h2>Controls</h2>
+    <table class="keys">
+      <tr><th></th><th>Player 1 keys</th><th>Player 2 keys</th><th>Gamepad</th></tr>
+      <tr><td>Throttle / brake</td><td>W / S</td><td>↑ / ↓</td><td>RT / LT</td></tr>
+      <tr><td>Steer</td><td>A / D</td><td>← / →</td><td>Left stick</td></tr>
+      <tr><td>Handbrake</td><td>Space</td><td>Right Shift</td><td>Ⓐ</td></tr>
+      <tr><td>Camera / reset</td><td>C / R</td><td>. / /</td><td>Ⓨ / Ⓧ</td></tr>
+      <tr><td>Look around</td><td>Mouse drag, wheel, I J K L</td><td>Numpad 8 4 6 2</td><td>Right stick</td></tr>
+      <tr><td>Look back</td><td>B</td><td>Right Ctrl</td><td>Ⓑ</td></tr>
+      <tr><td>Shift up / down (car)</td><td>E / Q</td><td>' / ;</td><td>RB / LB</td></tr>
+      <tr><td>Minimap zoom</td><td>= / −, wheel</td><td>] / [</td><td>D-pad ↑ / ↓</td></tr>
+      <tr><td>Pause</td><td colspan="2">Esc / P</td><td>Start</td></tr>
+      <tr><th colspan="4">Helicopter</th></tr>
+      <tr><td>Nose down / up</td><td>W / S</td><td>↑ / ↓</td><td>Left stick ↑ ↓</td></tr>
+      <tr><td>Turn (yaw)</td><td>A / D</td><td>← / →</td><td>LB / RB</td></tr>
+      <tr><td>Climb / descend</td><td>Space / Left Shift</td><td>Right Shift / Right Ctrl</td><td>RT / LT</td></tr>
+      <tr><td>Bank sideways (strafe)</td><td>Q / E</td><td>; / '</td><td>Left stick ← →</td></tr>
+      <tr><th colspan="4">Speedboat</th></tr>
+      <tr><td>Throttle / reverse</td><td>W / S</td><td>↑ / ↓</td><td>RT / LT</td></tr>
+    </table>
+    <p class="pad">In split screen, one gamepad goes to player 2 and the keyboard (WASD) to player 1; with two gamepads each player gets one. Release the camera and it swings back behind you.</p>
+    <button class="nav" data-act="back">Back</button>
+  </div>
+  <div class="screen panel" id="s-results"><h2 id="restitle">Stage complete</h2><div id="resbody"></div>
+    <button class="nav" data-act="retry">Retry stage</button>
+    <button class="nav" data-act="next">Next stage</button>
+    <button class="nav" data-act="roamhere">Free roam from here</button>
+    <button class="nav" data-act="quit">Quit to title</button>
+  </div>
+</div>
+<div id="mapview">
+  <canvas id="mapcv"></canvas>
+  <div id="mvhead" class="panel"><b id="mvtitle"></b><span id="mvhint">Click or tap a place to start there · drag or arrow keys to pan · wheel, pinch or + / − to zoom · Esc or Ⓑ to close</span><button id="mvclose" class="nav">Close</button></div>
+  <div id="mvlegend" class="panel"></div>
+  <div id="mvpop" class="panel"><b id="mvpopt"></b><small id="mvpops"></small><div id="mvpopb"></div></div>
+</div>
+<div id="credits">Terrain: Copernicus DEM GLO-30 © DLR/ESA/Airbus · Land cover: ESA WorldCover 2021 (CC BY 4.0) · Roads &amp; buildings: © OpenStreetMap contributors, Overture Maps Foundation (ODbL)</div>
+<div id="touch">
+  <div class="tb" style="left:16px" data-m="left">◀</div><div class="tb" style="left:104px" data-m="right">▶</div>
+  <div class="tb" style="right:192px;bottom:106px" data-m="hb">HB</div>
+  <div class="tb heli" style="right:192px;bottom:22px" data-m="down">DN</div>
+  <div class="tb" style="right:104px" data-m="brk">⏷</div><div class="tb" style="right:16px;background:rgba(247,161,26,.35)" data-m="thr">⏶</div>
+  <div class="tb" style="right:16px;top:64px;bottom:auto;width:56px;height:56px;font-size:13px" data-m="cam">CAM</div>
+</div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const VIEWS=['Chase','Far chase','Bonnet','Bumper','Cockpit','Helicopter','TV'];
+const VEH=['Rally car','Speedboat','Helicopter'];
+const SURF={0:'Sand',1:'Forest',2:'Grass',3:'Town',4:'Dirt',5:'Swamp',10:'Asphalt',11:'Gravel',12:'Verge'};
+const OPTS={quality:['Low','Medium','High'],traffic:['Off','Light','Normal','Busy'],manual:['Automatic','Manual'],abs:['Off','On'],assist:['Off','On'],
+  steerSens:['Slow','Normal','Fast'],units:['km/h','mph'],invertY:['Normal','Inverted'],volume:['0','1','2','3','4','5','6','7','8','9','10'],rumble:['Off','On'],autoRes:['Full','Auto'],view:VIEWS};
+const SET_ID={quality:0,traffic:1,manual:2,abs:3,assist:4,steerSens:5,autoRes:6};
+const ISLANDS=[  // north to south, Barbados to the east
+  {id:'dominica',name:'Dominica',info:'30 × 51 km · 1,420 km of road · 2 airports · all-gravel stages'},
+  {id:'martinique',name:'Martinique',info:'48 × 57 km · 6,800 km of road · 1 airport · larger download (about 45 MB)'},
+  {id:'saint-lucia',name:'Saint Lucia',info:'25 × 47 km · 1,880 km of road · 2 airports'},
+  {id:'saint-vincent',name:'Saint Vincent',info:'22 × 32 km · 1,090 km of road · 2 airports'},
+  {id:'grenada',name:'Grenada',info:'26 × 30 km · 1,290 km of road · 2 airports'},
+  {id:'barbados',name:'Barbados',info:'28 × 36 km · 3,600 km of road · 1 airport'}];
+const ISL=(ISLANDS.find(i=>'#'+i.id===location.hash)||ISLANDS.find(i=>i.id==='saint-lucia'));
+const BASE='assets/'+ISL.id+'/';
+document.querySelectorAll('.islname').forEach(e=>e.textContent=ISL.name);
+document.querySelectorAll('.islsub').forEach(e=>e.textContent=(e.closest('#loading')?ISL.name+' · ':' · ')+ISL.info.split(' · ').slice(0,2).join(' · '));
+addEventListener('hashchange',()=>location.reload());
+const isTouch='ontouchstart' in window;
+let cfg={quality:isTouch?0:1,traffic:2,manual:0,abs:1,assist:1,steerSens:1,units:0,invertY:0,volume:7,rumble:1,autoRes:1,view:0};
+try{ Object.assign(cfg,JSON.parse(localStorage.getItem('slr_cfg')||'{}')); }catch(e){}
+const save=()=>{ try{ localStorage.setItem('slr_cfg',JSON.stringify(cfg)); }catch(e){} };
+const bestKey=i=>ISL.id==='saint-lucia'?'slr_best_'+i:'slr_best_'+ISL.id+'_'+i;
+const best=i=>{ try{ return parseFloat(localStorage.getItem(bestKey(i))||'0'); }catch(e){ return 0; } };
+const fmt=t=>{ if(t<0) t=0; const m=Math.floor(t/60), s=t-m*60; return m+':'+(s<10?'0':'')+s.toFixed(1); };
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let ready=false, stack=[], playing=false, stageData=[], areaNames=[], boatPts=[], heliPts=[], H_M=0;
+const G={players:1, veh:[0,0], pick:0, changing:false, stage:-1, results:{}};
+const mapZoom=[6,6], showMap=[true,true];
+
+// ---------------- loading
+const ASSETS=['height.png','surface.png','roads_bin.png','buildings_bin.png','meta.json','spawns.txt','stages.txt','boats.txt','helipads.txt'];
+async function fetchAll(onProgress){
+  const got=new Array(ASSETS.length).fill(0), tot=new Array(ASSETS.length).fill(0);
+  return Promise.all(ASSETS.map(async(name,i)=>{
+    const r=await fetch(BASE+name); if(!r.ok) throw new Error(name+': HTTP '+r.status);
+    tot[i]=+r.headers.get('content-length')||0; const rd=r.body.getReader(), parts=[];
+    for(;;){ const {done,value}=await rd.read(); if(done) break; parts.push(value); got[i]+=value.length; onProgress(got.reduce((a,b)=>a+b,0),tot.reduce((a,b)=>a+b,0)); }
+    const out=new Uint8Array(got[i]); let o=0; for(const p of parts){ out.set(p,o); o+=p.length; } return out; }));
+}
+window.Module={
+  canvas:$('canvas'),
+  preRun:[()=>{ Module.addRunDependency('assets');
+    fetchAll((a,t)=>{ $('bar').firstChild.style.width=(t?100*a/t:0)+'%'; $('status').textContent='Downloading '+ISL.name+'… '+(a/1048576).toFixed(1)+(t?' / '+(t/1048576).toFixed(1):'')+' MB'; })
+      .then(b=>{ Module.FS.mkdir('/assets'); ASSETS.forEach((n,i)=>Module.FS.writeFile('/assets/'+n,b[i])); $('status').textContent='Building the island…'; Module.removeRunDependency('assets'); })
+      .catch(e=>{ $('status').textContent='Could not load map data: '+e.message; }); }],
+  setStatus(t){ if(t) $('status').textContent=t; }, print(t){console.log(t)}, printErr(t){console.warn(t)},
+};
+window.fatal=m=>{ $('status').textContent=m; };
+const readLines=f=>Module.FS.readFile('/assets/'+f,{encoding:'utf8'}).trim().split('\n');
+window.gameReady=()=>{
+  ready=true; $('loading').style.display='none';
+  const meta=JSON.parse(Module.FS.readFile('/assets/meta.json',{encoding:'utf8'})); H_M=(meta.h-1)*meta.res;
+  const st=readLines('stages.txt');
+  for(let i=0;i<st.length;){ const p=st[i].split(' '), n=+p[6], cps=[]; for(let k=1;k<=n;k++){ const q=st[i+k].split(' '); cps.push([+q[0],+q[1]]); } stageData.push({len:+p[2],grav:+p[3],cps}); i+=n+1; }
+  areaNames=readLines('spawns.txt').map(l=>l.split(' ')[3].replace(/_/g,' '));
+  const pts=f=>readLines(f).map(l=>{ const a=l.split(' '); return [+a[0],+a[1],+a[2],a[3].replace(/_/g,' ')]; });
+  boatPts=pts('boats.txt'); heliPts=pts('helipads.txt'); townPts=pts('spawns.txt');
+  for(const k in SET_ID) Module._set_setting(SET_ID[k],cfg[k]);
+  Module._set_view(0,cfg.view); Module._set_mode(0);
+  buildHuds(); openMenu('title');
+};
+
+// ---------------- menus
+function lists(){
+  $('stageList').innerHTML=stageData.map((s,i)=>`<button class="nav" data-act="stage:${i}">Stage ${i+1} · ${(s.len/1000).toFixed(1)} km <small>${s.grav}% gravel${best(i)?' · best '+fmt(best(i)):''}</small></button>`).join('');
+  $('islandList').innerHTML=ISLANDS.map(i=>`<button class="nav veh" data-act="island:${i.id}"><b>${i.name}${i.id===ISL.id?' ✓':''}</b><small>${i.info}</small></button>`).join('');
+  $('islandNow').textContent=ISL.name;
+  $('roamList').innerHTML=areaNames.map((n,i)=>`<button class="nav" data-act="roam:${i}">${esc(n)}</button>`).join('');
+  $('vtitle').textContent=G.players==2?`Player ${G.pick+1}: choose vehicle`:'Choose your vehicle';
+  $('vsub').textContent=G.changing?'You will switch where you are now.':'';
+}
+function refreshOpts(){ document.querySelectorAll('.opt').forEach(b=>{ b.querySelector('.val').textContent=OPTS[b.dataset.opt][cfg[b.dataset.opt]]; }); }
+let focusIdx=0;
+function items(){ const s=document.querySelector('.screen.on'); return s?[...s.querySelectorAll('.nav')].filter(b=>b.offsetParent!==null):[]; }
+function setFocus(i){ const it=items(); if(!it.length) return; focusIdx=(i+it.length)%it.length; it.forEach((b,k)=>b.classList.toggle('focus',k===focusIdx)); it[focusIdx].scrollIntoView({block:'nearest'}); }
+function show(id){
+  document.querySelectorAll('.screen').forEach(s=>s.classList.remove('on'));
+  if(id){ $('s-'+id).classList.add('on'); lists(); refreshOpts(); $('restartBtn').style.display=G.stage>=0?'':'none'; setFocus(0); }
+  document.body.classList.toggle('menu',!!id); document.body.classList.toggle('title',!playing&&!!id);
+  document.body.classList.toggle('playing',playing&&!id);
+  document.body.classList.toggle('two',G.players==2);
+  Module._set_paused(playing&&!!id?1:0);
+}
+window.openMenu=id=>{ if(!ready) return; stack.push(id); show(id); audioInit(); };
+function back(){ stack.pop(); if(stack.length) show(stack[stack.length-1]); else if(playing) show(null); else openMenu('title'); }
+function resume(){ stack=[]; show(null); $('canvas').focus(); }
+function startPlay(){ playing=true; Module._set_mode(1); resume(); }
+function act(a){
+  const [k,v]=a.split(':');
+  if(k==='open') openMenu(v);
+  else if(k==='back') back();
+  else if(k==='resume') resume();
+  else if(k==='island'){ if(v===ISL.id){ back(); return; } $('loading').style.display='flex'; $('status').textContent='Loading '+ISLANDS.find(i=>i.id===v).name+'…'; location.hash=v; setTimeout(()=>location.reload(),50); }
+  else if(k==='map') openMap();
+  else if(k==='players'){ G.players=+v; Module._set_players(G.players); openMenu('mode'); }
+  else if(k==='pickveh'){ G.pick=0; G.changing=false; openMenu('vehicle'); }
+  else if(k==='changeveh'){ G.pick=0; G.changing=true; openMenu('vehicle'); }
+  else if(k==='veh'){ G.veh[G.pick]=+v;
+    if(G.pick+1<G.players){ G.pick++; show('vehicle'); }
+    else if(G.changing){ for(let p=0;p<G.players;p++) Module._change_vehicle(p,G.veh[p]); G.stage=-1; setHeliClass(); resume(); }
+    else openMenu('roam'); }
+  else if(k==='roam'){ G.stage=-1; for(let p=0;p<G.players;p++) Module._spawn(p,G.veh[p],+v); setHeliClass(); startPlay(); }
+  else if(k==='stage'){ G.stage=+v; G.results={}; G.veh=[0,0]; Module._start_stage(G.stage); setHeliClass(); startPlay(); }
+  else if(k==='restart'){ G.results={}; Module._cmd(0,6); resume(); }
+  else if(k==='retry'){ G.results={}; Module._start_stage(G.stage); resume(); }
+  else if(k==='next'){ G.results={}; G.stage=(G.stage+1)%stageData.length; Module._start_stage(G.stage); resume(); }
+  else if(k==='roamhere'){ Module._cmd(0,7); G.stage=-1; resume(); }
+  else if(k==='reset'){ for(let p=0;p<G.players;p++) Module._cmd(p,1); resume(); }
+  else if(k==='quit'){ playing=false; G.stage=-1; G.players=1; Module._set_players(1); Module._spawn(0,0,0); Module._set_mode(0); stack=[]; openMenu('title'); }
+}
+function setHeliClass(){ document.body.classList.toggle('heli0',G.veh[0]==2); }
+function changeOpt(name,d){
+  const n=OPTS[name].length; cfg[name]=((cfg[name]+d)%n+n)%n; save(); refreshOpts();
+  if(name in SET_ID) Module._set_setting(SET_ID[name],cfg[name]);
+  if(name==='view') Module._set_view(0,cfg.view);
+}
+document.addEventListener('click',e=>{ const b=e.target.closest('.nav'); if(!b) return; if(b.classList.contains('opt')) changeOpt(b.dataset.opt,1); else act(b.dataset.act); });
+function menuInput(k){
+  const it=items(), b=it[focusIdx];
+  if(k==='up') setFocus(focusIdx-1); else if(k==='down') setFocus(focusIdx+1);
+  else if((k==='left'||k==='right')&&b&&b.classList.contains('opt')) changeOpt(b.dataset.opt,k==='left'?-1:1);
+  else if(k==='ok'&&b){ if(b.classList.contains('opt')) changeOpt(b.dataset.opt,1); else act(b.dataset.act); }
+  else if(k==='back'){ const top=stack[stack.length-1]; if(top==='title') return; if(top==='results') act('quit'); else back(); }
+}
+window.stageFinished=(p,i,t)=>{
+  const b=best(i), nb=!b||t<b; if(nb) try{ localStorage.setItem(bestKey(i),t); }catch(e){}
+  G.results[p]={t,nb,prev:b}; huds[p].flash('FINISH',1500);
+  if(Object.keys(G.results).length<G.players) return;
+  $('restitle').textContent='Stage '+(i+1)+' complete';
+  const rows=[...Array(G.players).keys()].map(k=>{ const r=G.results[k]; return `<div>${G.players==2?'<b>Player '+(k+1)+'</b>':''}<div class="restime">${fmt(r.t)}</div><p class="sub">${r.nb?(r.prev?'New best! Previous '+fmt(r.prev):'Best time set'):'Best '+fmt(best(i))}</p></div>`; });
+  if(G.players==2){ const w=G.results[0].t<=G.results[1].t?1:2; rows.unshift(`<p class="sub" style="margin:0 0 6px;color:var(--acc);font-size:20px">Player ${w} wins by ${Math.abs(G.results[0].t-G.results[1].t).toFixed(1)} s</p>`); }
+  $('resbody').innerHTML=rows.join('');
+  setTimeout(()=>{ if(playing&&!stack.length) openMenu('results'); },1600);
+};
+
+// ---------------- per-player HUD
+const huds=[]; const mapImg=new Image(); mapImg.src=BASE+'minimap_hi.jpg'; const IMGM=10;  // metres per map image pixel
+function buildHuds(){
+  for(let k=0;k<2;k++){
+    const el=$('hudTpl').content.firstElementChild.cloneNode(true); el.dataset.p=k; $('huds').appendChild(el);
+    const q=s=>el.querySelector(s);
+    const h={el,q,lastState:-1,lastCount:99,lastCrash:0,lastView:-1,lastVeh:-1,rumbleT:0,msgT:0,toastT:0,
+      flash(t,ms){ q('.msg').textContent=t; clearTimeout(this.msgT); this.msgT=setTimeout(()=>q('.msg').textContent='',ms||1500); },
+      toast(t){ const e=q('.toast'); e.textContent=t; e.classList.add('on'); clearTimeout(this.toastT); this.toastT=setTimeout(()=>e.classList.remove('on'),1600); }};
+    q('.tag').textContent='Player '+(k+1); q('.tag').style.color=k?'#ff8a7a':'#8ab4ff';
+    const mw=q('.mapwrap');
+    mw.addEventListener('wheel',e=>{ e.preventDefault(); e.stopPropagation(); zoomMap(k,e.deltaY>0?1:-1); },{passive:false});
+    mw.addEventListener('click',()=>{ if(isTouch) zoomMap(k,mapZoom[k]>=200?-99:1); });
+    huds.push(h);
+  }
+}
+function zoomMap(k,d){ mapZoom[k]=Math.min(250,Math.max(1.5,d<-50?6:mapZoom[k]*Math.pow(1.45,d))); }
+function hudVals(k){ const p=Module._hud_ptr(k)>>2; return Module.HEAPF32.subarray(p,p+40); }
+function drawMap(h,k,H){
+  const [sp,x,n,yaw]=H, veh=H[24], ox=H[28], on=H[29], oyaw=H[30], si=H[7];
+  const c=h.q('.map').getContext('2d'), W=c.canvas.width, mpp=mapZoom[k], sc=IMGM/mpp;
+  const toS=(wx,wn)=>[W/2+(wx-x)/mpp, W/2+((H_M-wn)-(H_M-n))/mpp];
+  c.fillStyle='#003172'; c.fillRect(0,0,W,W);
+  if(mapImg.complete&&mapImg.naturalWidth){  // copy only the visible window of the big map image
+    const sw=W/sc, cx=x/IMGM, cy=(H_M-n)/IMGM; let sx=cx-sw/2, sy=cy-sw/2, dx=0, dy=0, dw=W, dh=W, w=sw, h=sw;
+    if(sx<0){ dx=-sx*sc; dw-=dx; w+=sx; sx=0; } if(sy<0){ dy=-sy*sc; dh-=dy; h+=sy; sy=0; }
+    const iw=mapImg.naturalWidth, ih=mapImg.naturalHeight;
+    if(sx+w>iw){ const o=sx+w-iw; w-=o; dw-=o*sc; } if(sy+h>ih){ const o=sy+h-ih; h-=o; dh-=o*sc; }
+    if(w>0&&h>0){ c.imageSmoothingEnabled=true; c.drawImage(mapImg,sx,sy,w,h,dx,dy,dw,dh); } }
+  if(si>=0&&stageData[si]){ c.strokeStyle='#f7a11a'; c.lineWidth=3; c.beginPath(); stageData[si].cps.forEach((q,i)=>{ const [X,Y]=toS(q[0],q[1]); i?c.lineTo(X,Y):c.moveTo(X,Y); }); c.stroke(); }
+  c.font='bold 11px sans-serif'; c.textAlign='center'; c.textBaseline='middle';
+  const mark=(pts,ch,col)=>pts.forEach(q=>{ const [X,Y]=toS(q[0],q[1]); if(X<-8||Y<-8||X>W+8||Y>W+8) return; c.fillStyle=col; c.beginPath(); c.arc(X,Y,7,0,7); c.fill(); c.fillStyle='#fff'; c.fillText(ch,X,Y+0.5); });
+  mark(heliPts,'H','#c0392b'); mark(boatPts,'⚓','#1f6fb2');
+  const arrow=(X,Y,a,col)=>{ c.save(); c.translate(X,Y); c.rotate(a); c.fillStyle=col; c.strokeStyle='#000'; c.lineWidth=1.5;
+    c.beginPath(); c.moveTo(0,-8); c.lineTo(6,7); c.lineTo(0,3); c.lineTo(-6,7); c.closePath(); c.fill(); c.stroke(); c.restore(); };
+  if(G.players==2){ let [X,Y]=toS(ox,on); X=Math.max(8,Math.min(W-8,X)); Y=Math.max(8,Math.min(W-8,Y)); arrow(X,Y,oyaw,k?'#8ab4ff':'#ff8a7a'); }
+  arrow(W/2,W/2,yaw,'#fff');
+  h.q('.zoomlbl').textContent=mpp*W>=1000?(mpp*W/1000).toFixed(1)+' km':Math.round(mpp*W)+' m';
+}
+function setText(el,t){ if(el.__t!==t){ el.__t=t; el.textContent=t; } }
+function setStyle(el,prop,v){ const key='__'+prop; if(el[key]!==v){ el[key]=v; el.style[prop]=v; } }
+function hudUpdate(k,gp){
+  const h=huds[k], H=hudVals(k), q=h.q;
+  const [sp,x,n,yaw,surf,rpm,gear,si,ss,t,cp,ncp,arrow,dist,crash,thr,slip,view,upside,water]=H;
+  const contacts=H[22], manual=H[23], veh=H[24], agl=H[25], vs=H[26], rotor=H[27], crashT=H[31], aground=H[32];
+  setText(q('.spd'),String(Math.round(cfg.units?sp*2.23694:sp*3.6))); setText(q('.unit'),cfg.units?'mph':'km/h');
+  setText(q('.gear'),String(veh==0?(gear<0?'R':gear==0?'N':gear):veh==1?'⚓':'H'));
+  setStyle(q('.rpm').firstChild,'width',Math.round(Math.min(100,veh==2?rotor*100:rpm/76))+'%'); q('.rpm').classList.toggle('shift',veh==0&&rpm>7000);
+  setText(q('.info'),veh==0?(SURF[surf]||'')+(contacts<2?' · airborne':'')+(manual?' · manual':'')
+    : veh==1?(aground>0?'Aground':'Speedboat')
+    : `Alt ${Math.round(agl)} m · ${vs>=0?'+':''}${vs.toFixed(1)} m/s · rotor ${Math.round(rotor*100)}%`);
+  h.mapTick=(h.mapTick||0)+1; if(showMap[k]&&(h.mapTick&1)) drawMap(h,k,H);  // minimap at half frame rate
+  setStyle(q('.stage'),'display',si>=0?'block':'none');
+  if(si>=0){ setText(q('.stime'),ss==1?'READY':fmt(t));
+    setText(q('.ssub'),ss==3?'Finished':`Gate ${cp}/${ncp-1} · ${Math.round(dist)} m`);
+    setStyle(q('.arrow'),'transform',`rotate(${arrow.toFixed(2)}rad)`); setStyle(q('.arrow'),'display',ss==2?'block':'none');
+    if(ss==1){ const c=Math.ceil(-t); if(c!==h.lastCount&&c>0){ h.flash(String(c),900); if(k==0) beep(440);} h.lastCount=c; }
+    if(ss==2&&h.lastState==1){ h.flash('GO!',900); if(k==0) beep(880); } }
+  h.lastState=ss;
+  if(view!==h.lastView){ if(h.lastView>=0) h.toast(VIEWS[view]+' camera'); h.lastView=view; }
+  if(veh!==h.lastVeh){ if(h.lastVeh>=0) h.toast(VEH[veh]); h.lastVeh=veh; }
+  const hint=q('.hint'); let ht='';
+  if(veh==2&&crashT>0) ht='Crashed: back to the helipad…';
+  else if(veh==2&&contacts==4&&rotor<0.2&&sp<1) ht=k&&G.players==2?'Hold RT or Right Shift to take off':'Hold Space or RT to start the rotor and climb';
+  else if(upside>1.2) ht='Stuck: press '+(k?'/':'R')+' or Ⓧ to reset';
+  setText(hint,ht); setStyle(hint,'display',ht?'block':'none');
+  if(crash>6&&h.lastCrash<=6){ h.flash('CRASH!',700); thump(Math.min(1,crash/15)); rumble(gp,0.9,0.6,250); }
+  h.lastCrash=crash;
+  const now=performance.now();
+  if(gp&&now-h.rumbleT>110){ h.rumbleT=now; const rough=veh==0&&(surf==11||surf==12||surf==4||surf<3)?Math.min(1,sp/25)*0.25:veh==1?Math.min(1,sp/20)*0.15:veh==2?rotor*0.06:0; const s=Math.max(rough,veh==0?slip*0.35:0);
+    if(s>0.04) rumble(gp,s*0.6,s,120); }
+  synthUpdate(k,H);
+}
+function rumble(gp,strong,weak,ms){ if(!cfg.rumble||!gp||!gp.vibrationActuator) return; try{ gp.vibrationActuator.playEffect('dual-rumble',{duration:ms,strongMagnitude:Math.min(1,strong),weakMagnitude:Math.min(1,weak)}); }catch(e){} }
+
+// ---------------- island map viewer
+const MV={x:0,n:0,mpp:20,open:false,ptrs:new Map(),pinch:0,label:[],kb:false,down:null,pop:null,popIdx:0};
+let townPts=[];
+function openMap(){
+  if(!ready) return; MV.open=true; document.body.classList.add('mapopen'); Module._set_paused(1);
+  const cv=$('mapcv'), W=innerWidth, H=innerHeight, meta=JSON.parse(Module.FS.readFile('/assets/meta.json',{encoding:'utf8'}));
+  const wM=meta.w*meta.res, hM=meta.h*meta.res;
+  if(playing){ const h=hudVals(0); MV.x=h[1]; MV.n=h[2]; MV.mpp=8; } else { MV.x=wM/2; MV.n=hM/2; MV.mpp=Math.max(wM/W,hM/(H-80))*1.05; }
+  $('mvtitle').textContent=ISL.name;
+  MV.kb=pads().length>0;
+  $('mvlegend').innerHTML='<div><i style="background:#2a7f3a"></i>Start towns</div><div><i style="background:#1f6fb2"></i>Boat harbours</div><div><i style="background:#c0392b"></i>Airports (helicopter)</div><div><i style="background:#f7a11a;border-radius:2px"></i>Rally stages</div>'+(playing?'<div><i style="background:#fff;border:1px solid #000"></i>You</div>':'');
+  drawMapView();
+}
+function closeMap(){ hidePop(); MV.open=false; document.body.classList.remove('mapopen'); Module._set_paused(playing&&stack.length?1:0); }
+function mvZoom(f,sx,sy){  // zoom about a screen point
+  const W=innerWidth,H=innerHeight; sx=sx??W/2; sy=sy??H/2;
+  const wx=MV.x+(sx-W/2)*MV.mpp, wn=MV.n-(sy-H/2)*MV.mpp;
+  MV.mpp=Math.min(200,Math.max(0.6,MV.mpp*f)); MV.x=wx-(sx-W/2)*MV.mpp; MV.n=wn+(sy-H/2)*MV.mpp; drawMapView();
+}
+function drawMapView(){
+  if(!MV.open) return;
+  const cv=$('mapcv'), dpr=Math.min(devicePixelRatio||1,2), W=innerWidth, H=innerHeight;
+  if(cv.width!==Math.round(W*dpr)||cv.height!==Math.round(H*dpr)){ cv.width=Math.round(W*dpr); cv.height=Math.round(H*dpr); }
+  const c=cv.getContext('2d'); c.setTransform(dpr,0,0,dpr,0,0);
+  c.fillStyle='#003172'; c.fillRect(0,0,W,H);
+  const S=(x,n)=>[W/2+(x-MV.x)/MV.mpp, H/2-(n-MV.n)/MV.mpp];
+  if(mapImg.complete&&mapImg.naturalWidth){ const sc=IMGM/MV.mpp, [ox,oy]=S(0,H_M); c.imageSmoothingEnabled=MV.mpp>IMGM*0.6; c.drawImage(mapImg,ox,oy,mapImg.naturalWidth*sc,mapImg.naturalHeight*sc); }
+  c.lineJoin='round';
+  stageData.forEach((st,i)=>{ c.strokeStyle='#000'; c.lineWidth=6; c.beginPath(); st.cps.forEach((q,k)=>{ const [X,Y]=S(q[0],q[1]); k?c.lineTo(X,Y):c.moveTo(X,Y); }); c.stroke();
+    c.strokeStyle='#f7a11a'; c.lineWidth=3.5; c.stroke(); const [X,Y]=S(st.cps[0][0],st.cps[0][1]); badge(c,X,Y,'#f7a11a',String(i+1),'Stage '+(i+1)+' · '+(st.len/1000).toFixed(1)+' km','#000'); });
+  townPts.forEach(t=>{ const [X,Y]=S(t[0],t[1]); badge(c,X,Y,'#2a7f3a','',t[3]); });
+  boatPts.forEach(t=>{ const [X,Y]=S(t[0],t[1]); badge(c,X,Y,'#1f6fb2','⚓',MV.mpp<15?String(t[3]||'').replace(/_/g,' '):''); });
+  heliPts.forEach(t=>{ const [X,Y]=S(t[0],t[1]); badge(c,X,Y,'#c0392b','H',String(t[3]||'').replace(/_/g,' ')); });
+  if(playing) for(let k=0;k<G.players;k++){ const h=hudVals(k), [X,Y]=S(h[1],h[2]);
+    c.fillStyle='rgba(247,161,26,.35)'; c.strokeStyle='#f7a11a'; c.lineWidth=2.5; c.beginPath(); c.arc(X,Y,18,0,7); c.fill(); c.stroke();
+    c.save(); c.translate(X,Y); c.rotate(h[3]); c.fillStyle=k?'#ff8a7a':'#fff'; c.strokeStyle='#000'; c.lineWidth=2; c.beginPath(); c.moveTo(0,-11); c.lineTo(8,9); c.lineTo(0,4); c.lineTo(-8,9); c.closePath(); c.fill(); c.stroke(); c.restore(); }
+  if(MV.kb&&!MV.pop){ c.strokeStyle='#fff'; c.lineWidth=2; c.beginPath(); c.arc(W/2,H/2,9,0,7); c.moveTo(W/2-18,H/2); c.lineTo(W/2-6,H/2); c.moveTo(W/2+6,H/2); c.lineTo(W/2+18,H/2);
+    c.moveTo(W/2,H/2-18); c.lineTo(W/2,H/2-6); c.moveTo(W/2,H/2+6); c.lineTo(W/2,H/2+18); c.stroke();
+    c.font='600 13px "Barlow Semi Condensed",sans-serif'; c.textAlign='center'; c.lineWidth=3; c.strokeStyle='rgba(0,0,0,.7)'; const t='Enter / Ⓐ: start here'; c.strokeText(t,W/2,H/2+32); c.fillStyle='#fff'; c.fillText(t,W/2,H/2+32); }
+  // scale bar
+  const nice=[50,100,200,500,1000,2000,5000,10000,20000], target=MV.mpp*140, m=nice.find(v=>v>=target)||20000, px=m/MV.mpp;
+  c.fillStyle='rgba(9,17,26,.84)'; c.fillRect(W-px-40,H-46,px+28,34); c.fillStyle='#fff'; c.fillRect(W-px-26,H-24,px,4);
+  c.font='600 13px "Barlow Semi Condensed",sans-serif'; c.textAlign='center'; c.fillText(m>=1000?m/1000+' km':m+' m',W-26-px/2,H-30);
+}
+function badge(c,X,Y,col,ch,label,ink){
+  if(X<-200||Y<-40||X>innerWidth+200||Y>innerHeight+40) return;
+  c.fillStyle=col; c.strokeStyle='#fff'; c.lineWidth=2; c.beginPath(); c.arc(X,Y,ch?10:6,0,7); c.fill(); c.stroke();
+  if(ch){ c.fillStyle=ink||'#fff'; c.font='bold 12px sans-serif'; c.textAlign='center'; c.textBaseline='middle'; c.fillText(ch,X,Y+0.5); }
+  if(label){ c.font='700 15px "Barlow Semi Condensed",sans-serif'; c.textAlign='left'; c.textBaseline='middle'; c.lineWidth=4; c.strokeStyle='rgba(0,0,0,.75)'; c.strokeText(label,X+14,Y); c.fillStyle='#fff'; c.fillText(label,X+14,Y); }
+}
+{ const cv=$('mapcv');
+  cv.addEventListener('pointerdown',e=>{ MV.ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY}); cv.setPointerCapture(e.pointerId); MV.kb=false;
+    MV.down=MV.ptrs.size===1?{x:e.clientX,y:e.clientY,moved:0}:null; if(MV.pop) hidePop(); });
+  cv.addEventListener('pointermove',e=>{ const p=MV.ptrs.get(e.pointerId); if(!p) return;
+    if(MV.down) MV.down.moved+=Math.hypot(e.clientX-p.x,e.clientY-p.y);
+    if(MV.ptrs.size===1){ MV.x-=(e.clientX-p.x)*MV.mpp; MV.n+=(e.clientY-p.y)*MV.mpp; }
+    p.x=e.clientX; p.y=e.clientY;
+    if(MV.ptrs.size===2){ const [a,b]=[...MV.ptrs.values()], d=Math.hypot(a.x-b.x,a.y-b.y); if(MV.pinch) mvZoom(MV.pinch/d,(a.x+b.x)/2,(a.y+b.y)/2); MV.pinch=d; }
+    drawMapView(); });
+  const up=e=>{ const d=MV.down; MV.ptrs.delete(e.pointerId); MV.pinch=0; MV.down=null;
+    if(d&&d.moved<6&&e.type==='pointerup') pickAt(e.clientX,e.clientY); }; cv.addEventListener('pointerup',up); cv.addEventListener('pointercancel',up);
+  cv.addEventListener('wheel',e=>{ e.preventDefault(); mvZoom(Math.pow(1.0015,e.deltaY),e.clientX,e.clientY); },{passive:false});
+  $('mvclose').addEventListener('click',e=>{ e.stopPropagation(); closeMap(); });
+  addEventListener('resize',drawMapView); mapImg.addEventListener('load',drawMapView); }
+// "Start here": what you can do depends on what is under the click
+function pickAt(sx,sy){
+  const W=innerWidth,H=innerHeight, S=(x,n)=>[W/2+(x-MV.x)/MV.mpp, H/2-(n-MV.n)/MV.mpp], near=(x,n)=>{ const [X,Y]=S(x,n); return Math.hypot(X-sx,Y-sy)<16; };
+  const wx=MV.x+(sx-W/2)*MV.mpp, wn=MV.n-(sy-H/2)*MV.mpp;
+  const VEHB=v=>['Drive the rally car','Take the speedboat','Fly the helicopter'][v];
+  // nearest marker within 16 px wins
+  const cand=[]; const add=(kind,i,x,n)=>{ const [X,Y]=S(x,n), d=Math.hypot(X-sx,Y-sy); if(d<16) cand.push({kind,i,d}); };
+  stageData.forEach((st,i)=>add('stage',i,st.cps[0][0],st.cps[0][1])); heliPts.forEach((q,i)=>add('heli',i,q[0],q[1]));
+  boatPts.forEach((q,i)=>add('boat',i,q[0],q[1])); townPts.forEach((q,i)=>add('town',i,q[0],q[1]));
+  cand.sort((a,b)=>a.d-b.d); const m=cand[0]; let o=null, i=m?m.i:-1;
+  if(m&&m.kind==='stage') o={t:'Stage '+(i+1),s:(stageData[i].len/1000).toFixed(1)+' km · '+stageData[i].grav+'% gravel',b:[['Race this stage','stage:'+i]]};
+  else if(m&&m.kind==='heli') o={t:heliPts[i][3],s:'Airport helipad',x:heliPts[i][0],n:heliPts[i][1],b:[[VEHB(2),'at:2'],[VEHB(0)+' from the nearest road','at:0']]};
+  else if(m&&m.kind==='boat') o={t:boatPts[i][3],s:'Harbour',x:boatPts[i][0],n:boatPts[i][1],b:[[VEHB(1),'at:1']]};
+  else if(m&&m.kind==='town') o={t:townPts[i][3],s:'Town',x:townPts[i][0],n:townPts[i][1],b:[[VEHB(0),'at:0'],[VEHB(2)+' from here','at:2']]};
+  else { const h=Module._terrain_h(wx,wn), water=h<-0.3;
+    o={t:water?'Open water':'Here',s:water?(h<-1?'Deep enough for the boat':'Shallow: boat starts at the nearest harbour'):'Height '+Math.round(h)+' m',x:wx,n:wn,
+       b:water?[[VEHB(1),'at:1'],[VEHB(2)+' from the nearest airport','at:2']]:[[VEHB(0)+' from the nearest road','at:0'],[VEHB(2)+' from here','at:2']]}; }
+  if(G.players==2) o.s+=' · both players';
+  showPop(o,sx,sy);
+}
+function showPop(o,sx,sy){
+  MV.pop=o; const el=$('mvpop'); $('mvpopt').textContent=o.t; $('mvpops').textContent=o.s;
+  $('mvpopb').innerHTML=o.b.map(([label,a],k)=>`<button class="nav" data-mv="${k}">${esc(label)}</button>`).join('')+'<button class="nav" data-mv="x">Cancel</button>';
+  el.classList.add('on'); const W=innerWidth,H=innerHeight;
+  el.style.left=Math.min(W-252,Math.max(12,sx+14))+'px'; el.style.top=Math.min(H-el.offsetHeight-12,Math.max(70,sy-20))+'px';
+  MV.popIdx=0; popFocus(0); drawMapView();
+}
+function hidePop(){ MV.pop=null; $('mvpop').classList.remove('on'); drawMapView(); }
+function popFocus(d){ const b=[...$('mvpopb').querySelectorAll('.nav')]; MV.popIdx=(MV.popIdx+d+b.length)%b.length; b.forEach((e,k)=>e.classList.toggle('focus',k===MV.popIdx)); }
+function popChoose(k){
+  const o=MV.pop; if(!o||k==='x'||k>=o.b.length){ hidePop(); return; }
+  const [kind,v]=o.b[k][1].split(':'); closeMap();
+  if(kind==='stage'){ stack=[]; act('stage:'+v); return; }
+  const veh=+v; G.stage=-1;
+  for(let p=0;p<G.players;p++){ G.veh[p]=veh; Module._start_at(p,veh,o.x,o.n); }
+  setHeliClass(); if(playing) resume(); else startPlay();
+}
+window.__slr={MV,get jsMs(){return jsMs},get townPts(){return townPts},get heliPts(){return heliPts},get stageData(){return stageData},draw:()=>drawMapView()};  // read-only handle for automated tests
+$('mvpopb').addEventListener('click',e=>{ const b=e.target.closest('.nav'); if(!b) return; e.stopPropagation(); popChoose(b.dataset.mv==='x'?'x':+b.dataset.mv); });
+function mapKeys(dt){  // continuous keyboard panning while the viewer is open
+  const k=c=>keys.has(c), sp=MV.mpp*600*dt; let moved=false;
+  if(k('ArrowLeft')||k('KeyA')){ MV.x-=sp; moved=true; } if(k('ArrowRight')||k('KeyD')){ MV.x+=sp; moved=true; }
+  if(k('ArrowUp')||k('KeyW')){ MV.n+=sp; moved=true; } if(k('ArrowDown')||k('KeyS')){ MV.n-=sp; moved=true; }
+  if(moved) drawMapView();
+}
+
+// ---------------- input: keyboard (split between players), gamepads, touch, mouse camera
+const keys=new Set(), touch={};
+const KEYMAP=[
+  {up:['KeyW'],down:['KeyS'],left:['KeyA'],right:['KeyD'],hb:['Space'],dn:['ShiftLeft'],look:['KeyB'],cam:'KeyC',camPrev:'KeyV',reset:'KeyR',shUp:'KeyE',shDn:'KeyQ',zIn:'Equal',zOut:'Minus',
+   oL:'KeyJ',oR:'KeyL',oU:'KeyI',oD:'KeyK'},
+  {up:['ArrowUp'],down:['ArrowDown'],left:['ArrowLeft'],right:['ArrowRight'],hb:['ShiftRight'],dn:['ControlRight'],look:['ControlRight'],cam:'Period',camPrev:'',reset:'Slash',shUp:'Quote',shDn:'Semicolon',zIn:'BracketRight',zOut:'BracketLeft',
+   oL:'Numpad4',oR:'Numpad6',oU:'Numpad8',oD:'Numpad2'}];
+function keyMap(p){  // single player: both key sets drive player 1
+  if(G.players==1&&p==0) return KEYMAP.reduce((a,m)=>{ for(const k in m) a[k]=[].concat(a[k]||[],m[k]).filter(Boolean); return a; },{});
+  const m=KEYMAP[p], o={}; for(const k in m) o[k]=[].concat(m[k]).filter(Boolean); return o;
+}
+const anyKey=list=>list.some(c=>keys.has(c));
+addEventListener('keydown',e=>{
+  audioInit();
+  if(MV.open&&MV.pop){ e.preventDefault();
+    if(e.code==='ArrowUp'||e.code==='KeyW') popFocus(-1); else if(e.code==='ArrowDown'||e.code==='KeyS') popFocus(1);
+    else if(e.code==='Enter'||e.code==='Space') popChoose(MV.popIdx); else if(e.code==='Escape'||e.code==='Backspace') hidePop(); return; }
+  if(MV.open&&(e.code==='Enter'||e.code==='Space')){ e.preventDefault(); MV.kb=true; pickAt(innerWidth/2,innerHeight/2); return; }
+  if(MV.open){ e.preventDefault(); MV.kb=true; if(e.code==='Escape'||e.code==='Backspace'||e.code==='KeyM') closeMap();
+    else if(e.code==='Equal'||e.code==='NumpadAdd') mvZoom(1/1.4); else if(e.code==='Minus'||e.code==='NumpadSubtract') mvZoom(1.4);
+    else keys.add(e.code); return; }
+  const menu=document.body.classList.contains('menu');
+  const nav={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right',KeyW:'up',KeyS:'down',KeyA:'left',KeyD:'right',Enter:'ok',Space:'ok',Escape:'back',Backspace:'back'}[e.code];
+  if(menu){ if(nav){ menuInput(nav); e.preventDefault(); } return; }
+  if(!playing) return;
+  if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','Slash','Quote'].includes(e.code)) e.preventDefault();
+  if(e.repeat) return;
+  keys.add(e.code);
+  if(e.code==='Escape'||e.code==='KeyP'){ openMenu('pause'); return; }
+  if(e.code==='KeyM'){ showMap[0]=!showMap[0]; huds[0].q('.mapwrap').style.display=showMap[0]?'':'none'; return; }
+  for(let p=0;p<G.players;p++){ const m=keyMap(p), c=e.code;
+    if(m.cam.includes(c)) cycleView(p,1); else if(m.camPrev.includes(c)) cycleView(p,-1);
+    else if(m.reset.includes(c)) Module._cmd(p,1); else if(m.shUp.includes(c)) Module._cmd(p,4); else if(m.shDn.includes(c)) Module._cmd(p,5);
+    else if(m.zIn.includes(c)) zoomMap(p,-1); else if(m.zOut.includes(c)) zoomMap(p,1); }
+});
+addEventListener('keyup',e=>keys.delete(e.code));
+addEventListener('blur',()=>keys.clear());
+const views=[cfg.view,0];
+function cycleView(p,d){ views[p]=(views[p]+d+VIEWS.length)%VIEWS.length; if(p==0){ cfg.view=views[0]; save(); } Module._set_view(p,views[p]); }
+// mouse / touch drag orbits the camera of the half you touch; wheel zooms it
+let drag=null;
+const halfAt=y=>G.players==2&&y>innerHeight/2?1:0;
+$('canvas').addEventListener('pointerdown',e=>{ if(!playing) return; drag={x:e.clientX,y:e.clientY,p:halfAt(e.clientY),id:e.pointerId}; $('canvas').setPointerCapture(e.pointerId); });
+$('canvas').addEventListener('pointermove',e=>{ if(!drag||e.pointerId!==drag.id) return; const dx=e.clientX-drag.x, dy=e.clientY-drag.y; drag.x=e.clientX; drag.y=e.clientY;
+  Module._cam_orbit(drag.p,-dx*0.006,(cfg.invertY?-1:1)*dy*0.004,0); });
+const endDrag=()=>{ drag=null; }; $('canvas').addEventListener('pointerup',endDrag); $('canvas').addEventListener('pointercancel',endDrag);
+$('canvas').addEventListener('wheel',e=>{ if(!playing) return; e.preventDefault(); Module._cam_orbit(halfAt(e.clientY),0,0,e.deltaY*0.0015); },{passive:false});
+
+const prevBtn=[[],[]]; let padIds=['',''];
+function pads(){ return navigator.getGamepads?[...navigator.getGamepads()].filter(g=>g&&g.connected!==false):[]; }
+function padFor(p,list){ if(G.players==1) return p==0?list[0]:null; if(list.length>=2) return list[p]; return p==1?list[0]:null; }
+function readPad(gp,slot){
+  const b=i=>gp.buttons[i]?gp.buttons[i].value>0.5||gp.buttons[i].pressed:false;
+  const pressed=i=>{ const now=b(i), was=prevBtn[slot][i]; prevBtn[slot][i]=now; return now&&!was; };
+  const dz=(v,d)=>Math.abs(v)<d?0:Math.sign(v)*(Math.abs(v)-d)/(1-d);
+  return {gp,b,pressed,lx:dz(gp.axes[0]||0,0.08),ly:dz(gp.axes[1]||0,0.12),rx:dz(gp.axes[2]||0,0.15),ry:dz(gp.axes[3]||0,0.15),
+    rt:gp.buttons[7]?gp.buttons[7].value:0, lt:gp.buttons[6]?gp.buttons[6].value:0};
+}
+let menuDir=null, menuT=0, lastLoop=performance.now();
+let jsMs=0;
+function inputLoop(){
+  requestAnimationFrame(inputLoop);
+  if(!ready) return;
+  const tJ=performance.now(); try{ inputFrame(); } finally { jsMs+=(performance.now()-tJ-jsMs)*0.1; }
+}
+function inputFrame(){
+  const now=performance.now(), dt=Math.min(0.05,(now-lastLoop)/1000); lastLoop=now;
+  const list=pads(); const menu=document.body.classList.contains('menu');
+  list.forEach((g,i)=>{ if(g.id!==padIds[i]){ padIds[i]=g.id; $('padstate').textContent=list.length+' controller'+(list.length>1?'s':'')+' connected: Ⓐ choose, Ⓑ back, Start pause'; if(playing&&huds[0]) huds[0].toast('Controller connected'); } });
+  if(MV.open){
+    mapKeys(dt);
+    if(MV.pop){
+      list.forEach((g,i)=>{ const P=readPad(g,i); const dir=(P.b(12)||P.ly<-0.6)?-1:(P.b(13)||P.ly>0.6)?1:0;
+        if(dir&&(dir!==MV.pdir||now-menuT>220)){ popFocus(dir); menuT=now; } MV.pdir=dir;
+        if(P.pressed(0)) popChoose(MV.popIdx); if(P.pressed(1)) hidePop(); [2,3,4,5,8,9,12,13].forEach(P.pressed); });
+      for(let p=0;p<2;p++) Module._set_input(p,0,0,0,0,0,0,0,1,0); return;
+    }
+    list.forEach((g,i)=>{ const P=readPad(g,i); if(P.lx||P.ly){ MV.kb=true; MV.x+=P.lx*MV.mpp*700*dt; MV.n-=P.ly*MV.mpp*700*dt; drawMapView(); }
+      if(P.pressed(0)){ MV.kb=true; pickAt(innerWidth/2,innerHeight/2); }
+      const z=P.rt-P.lt+(-P.ry); if(Math.abs(z)>0.1) mvZoom(Math.pow(0.25,z*dt));
+      if(P.pressed(1)||P.pressed(9)) closeMap(); [2,3,4,5,8,12,13].forEach(P.pressed); });
+    for(let p=0;p<2;p++) Module._set_input(p,0,0,0,0,0,0,0,1,0);
+    return;
+  }
+  if(menu){  // any controller navigates menus
+    let dir=null, ok=false, bk=false, st=false;
+    list.forEach((g,i)=>{ const P=readPad(g,i); if(P.b(12)||P.ly<-0.6) dir='up'; else if(P.b(13)||P.ly>0.6) dir='down'; else if(P.b(14)||P.lx<-0.6) dir='left'; else if(P.b(15)||P.lx>0.6) dir='right';
+      if(P.pressed(0)) ok=true; if(P.pressed(1)) bk=true; if(P.pressed(9)) st=true; [2,3,4,5,8,12,13].forEach(P.pressed); });
+    if(dir&&(dir!==menuDir||now-menuT>220)){ menuInput(dir); menuT=now; } menuDir=dir;
+    if(ok) menuInput('ok'); if(bk) menuInput('back'); if(st&&playing) resume();
+    for(let p=0;p<2;p++) Module._set_input(p,0,0,0,0,0,0,0,1,0);
+    engineIdle(); return;
+  }
+  if(!playing){ engineIdle(); return; }
+  for(let p=0;p<G.players;p++){
+    const m=keyMap(p), veh=hudVals(p)[24], g=padFor(p,list), P=g?readPad(g,list.indexOf(g)):null;
+    const up=anyKey(m.up)||(p==0&&touch.thr), dn=anyKey(m.down)||(p==0&&touch.brk);
+    const lf=anyKey(m.left)||(p==0&&touch.left), rt=anyKey(m.right)||(p==0&&touch.right);
+    const hb=anyKey(m.hb)||(p==0&&touch.hb), lo=anyKey(m.dn)||(p==0&&touch.down);
+    let thr=up?1:0, brk=dn?1:0, steer=(rt?1:0)-(lf?1:0), pitch=0, yaw=0, lift=0, digital=1, look=anyKey(m.look)&&veh!=2, hand=hb;
+    if(veh==2){ pitch=(up?1:0)-(dn?1:0); yaw=steer; steer=(anyKey(m.shUp)?1:0)-(anyKey(m.shDn)?1:0); lift=(hb?1:0)-(lo?1:0); thr=brk=0; hand=false; }
+    if(P){
+      if(veh==2){ if(Math.abs(P.ly)>0) pitch=-P.ly; if(Math.abs(P.lx)>0){ steer=P.lx; digital=0; } yaw=yaw||((P.b(5)?1:0)-(P.b(4)?1:0)); lift=lift||(P.rt-P.lt); }
+      else { if(P.lx!==0){ steer=Math.sign(P.lx)*Math.pow(Math.abs(P.lx),1.35); digital=0; } thr=Math.max(thr,P.rt); brk=Math.max(brk,P.lt); hand=hand||P.b(0); look=look||P.b(1); }
+      if(P.pressed(9)){ openMenu('pause'); return; }
+      if(P.pressed(3)) cycleView(p,1); if(P.pressed(8)) cycleView(p,-1); if(P.pressed(2)) Module._cmd(p,1);
+      if(veh==0){ if(P.pressed(5)) Module._cmd(p,4); if(P.pressed(4)) Module._cmd(p,5); } else { P.pressed(4); P.pressed(5); }
+      if(P.pressed(12)) zoomMap(p,-1); if(P.pressed(13)) zoomMap(p,1); [0,1,14,15].forEach(P.pressed);
+      if(P.rx||P.ry) Module._cam_orbit(p,-P.rx*2.4*dt,(cfg.invertY?-1:1)*P.ry*1.6*dt,0);
+    }
+    const ok=(c)=>m[c]&&anyKey([].concat(m[c]));
+    const ox=(ok('oR')?1:0)-(ok('oL')?1:0), oy=(ok('oD')?1:0)-(ok('oU')?1:0);
+    if(ox||oy) Module._cam_orbit(p,-ox*2*dt,oy*1.4*dt,0);
+    Module._set_input(p,thr,brk,steer,pitch,yaw,lift,hand?1:0,digital,look?1:0);
+    hudUpdate(p,P&&P.gp);
+  }
+}
+requestAnimationFrame(inputLoop);
+if(isTouch){ document.body.classList.add('touch');
+  document.querySelectorAll('.tb').forEach(el=>{ const m=el.dataset.m;
+    const on=e=>{ e.preventDefault(); e.stopPropagation(); audioInit(); if(m==='cam'){ cycleView(0,1); return; } touch[m]=1; }, off=e=>{ e.preventDefault(); touch[m]=0; };
+    el.addEventListener('pointerdown',on); el.addEventListener('pointerup',off); el.addEventListener('pointercancel',off); el.addEventListener('pointerleave',off); }); }
+
+// ---------------- sound (Web Audio): one synth per player, voiced per vehicle
+let AC=null, master; const syn=[];
+function audioInit(){ if(AC) return; try{
+  AC=new AudioContext(); master=AC.createGain(); master.connect(AC.destination);
+  const nb=AC.createBuffer(1,AC.sampleRate*2,AC.sampleRate), d=nb.getChannelData(0); for(let i=0;i<d.length;i++) d[i]=Math.random()*2-1;
+  for(let k=0;k<2;k++){
+    const s={oscs:[]}; s.f=AC.createBiquadFilter(); s.f.type='lowpass'; s.g=AC.createGain(); s.g.gain.value=0; s.f.connect(s.g); s.g.connect(master);
+    for(const [type,mul,g] of [['sawtooth',1,0.5],['square',0.5,0.35],['sawtooth',2.01,0.12],['triangle',4.02,0.05]]){ const o=AC.createOscillator(), gg=AC.createGain(); o.type=type; gg.gain.value=g; o.connect(gg); gg.connect(s.f); o.start(); s.oscs.push([o,mul]); }
+    const mk=(type,f,q)=>{ const src=AC.createBufferSource(); src.buffer=nb; src.loop=true; const fl=AC.createBiquadFilter(); fl.type=type; fl.frequency.value=f; fl.Q.value=q; const g=AC.createGain(); g.gain.value=0; src.connect(fl); fl.connect(g); g.connect(master); src.start(); return g; };
+    s.skid=mk('bandpass',1100,1.2); s.grav=mk('lowpass',380,0.7); s.hiss=mk('highpass',2500,0.5);
+    s.whine=AC.createOscillator(); s.whine.type='sine'; s.wg=AC.createGain(); s.wg.gain.value=0; s.whine.connect(s.wg); s.wg.connect(master); s.whine.start();
+    syn.push(s);
+  }
+}catch(e){} }
+function engineIdle(){ if(!AC) return; master.gain.setTargetAtTime(document.body.classList.contains('menu')&&playing?0:(cfg.volume/10)*0.6,AC.currentTime,0.08); }
+function synthUpdate(k,H){
+  if(!AC||!syn[k]) return; const s=syn[k], t=AC.currentTime, vol=cfg.volume/10*(G.players==2?0.6:1);
+  master.gain.setTargetAtTime(vol,t,0.08);
+  const sp=H[0], surf=H[4], rpm=H[5], thr=H[15], slip=H[16], veh=H[24], rotor=H[27];
+  if(veh==2){  // rotor thump + turbine whine
+    const f=8+rotor*13; for(const [o,m] of s.oscs) o.frequency.setTargetAtTime(f*m,t,0.1);
+    s.g.gain.setTargetAtTime(0.16*rotor,t,0.1); s.f.frequency.setTargetAtTime(260,t,0.1);
+    s.whine.frequency.setTargetAtTime(1800+rotor*2600,t,0.2); s.wg.gain.setTargetAtTime(0.012*rotor,t,0.2);
+    s.skid.gain.setTargetAtTime(0,t,0.1); s.grav.gain.setTargetAtTime(0.05*rotor,t,0.1); s.hiss.gain.setTargetAtTime(0,t,0.1); return;
+  }
+  s.wg.gain.setTargetAtTime(0,t,0.1);
+  const f=rpm/60*(veh==1?1.5:2); for(const [o,m] of s.oscs) o.frequency.setTargetAtTime(f*m,t,0.03);
+  s.g.gain.setTargetAtTime(0.05+0.08*thr,t,0.05); s.f.frequency.setTargetAtTime((veh==1?300:500)+thr*(veh==1?900:1600)+rpm*0.08,t,0.05);
+  if(veh==1){ s.skid.gain.setTargetAtTime(0,t,0.1); s.grav.gain.setTargetAtTime(Math.min(0.2,sp/60),t,0.1); s.hiss.gain.setTargetAtTime(Math.min(0.12,sp/150),t,0.1); return; }
+  s.hiss.gain.setTargetAtTime(0,t,0.1);
+  s.skid.gain.setTargetAtTime(Math.min(0.25,slip*0.35*Math.min(1,sp/8))*((surf==10||surf==3)?1:0.35),t,0.05);
+  s.grav.gain.setTargetAtTime((surf==11||surf==12||surf==4||surf<3)?Math.min(0.35,sp/40):0.03*Math.min(1,sp/30),t,0.1);
+}
+function beep(f){ if(!AC) return; const o=AC.createOscillator(), g=AC.createGain(); o.frequency.value=f; g.gain.value=0.15*cfg.volume/10; o.connect(g); g.connect(AC.destination); o.start(); o.stop(AC.currentTime+0.18); }
+function thump(s){ if(!AC) return; const o=AC.createOscillator(), g=AC.createGain(); o.type='sine'; o.frequency.setValueAtTime(90,AC.currentTime); o.frequency.exponentialRampToValueAtTime(35,AC.currentTime+0.3);
+  g.gain.setValueAtTime(0.6*s*cfg.volume/10,AC.currentTime); g.gain.exponentialRampToValueAtTime(0.001,AC.currentTime+0.35); o.connect(g); g.connect(AC.destination); o.start(); o.stop(AC.currentTime+0.4); }
+addEventListener('pointerdown',audioInit);
+document.addEventListener('visibilitychange',()=>{ if(document.hidden&&playing&&!stack.length) openMenu('pause'); });
+}
+</script>
+{{{ SCRIPT }}}
+</body>
+</html>

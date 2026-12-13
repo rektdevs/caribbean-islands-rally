@@ -1,0 +1,2 @@
+21612.9 39753.2 1.570 Douglas-Charles_Airport
+11896.7 16407.7 2.970 Canefield_Airport

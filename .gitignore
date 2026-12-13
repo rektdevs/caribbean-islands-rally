@@ -1,0 +1,6 @@
+# Regenerable data: raw downloads (DEM, land cover, Overture caches), intermediate rasters, and the web build
+raw/
+out/
+game/build/
+__pycache__/
+*.pyc

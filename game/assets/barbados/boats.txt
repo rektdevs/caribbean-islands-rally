@@ -1,0 +1,5 @@
+4500.0 6960.0 -2.944 Carlisle_Bay
+2440.0 17720.0 -1.219 Holetown
+1760.0 24920.0 -1.357 Speightstown
+12900.0 3770.0 -2.019 Oistins_bay
+15700.0 20430.0 0.084 Bathsheba
